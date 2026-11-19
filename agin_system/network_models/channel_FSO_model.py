@@ -1,17 +1,9 @@
-# mô phỏng được các kênh truyền từ LEO -> HAP -> UAV và UAV->UE 
-'''
-Following paper Deep Reinforcement Learning for UAV Placement
-over Mixed FSO/RF-Based Non-terrestrial Networks
-
-Using torch library to calculate CFSO. So, it can calculate CFSO for a tensor with more dimensions
-
-'''
-# from scipy.integrate import quad
 import math
 import torch 
-from Parameters import *
+from network_models.Parameters import *
 import torch
-#PARAM 
+
+ 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
 
@@ -83,52 +75,6 @@ def beer_lambert(attenuation_coefficiency, H, zenith_angle):
     sec_xi = compute_sec_xi(zenith_angle= zenith_angle)
     #print(f"sec_xi\n{sec_xi}")
     return torch.exp(-attenuation_coefficiency * H * sec_xi)
-#==========================================================================#==========================================================================
-#==========================================================================#==========================================================================
-#==========================================================================#==========================================================================
-
-#                                                                      LEO - HAP Channel Model
-def stratospheric_attenuation(volcanic_level, zenith_angle):
-    # 1 -> 4: Background, Moderate, High, Extreme volcanic
-
-    alpha = 0
-    if volcanic_level == 1:
-        alpha= 1e-4
-    elif volcanic_level == 2:
-        alpha= 8e-4
-    elif volcanic_level == 3:
-        alpha= 2e-2
-    elif volcanic_level == 4 :
-        alpha= 1e-1 
-
-
-    h_a_SR = beer_lambert(alpha, PARAMS['Stratospheric_Altitude'], compute_sec_xi(zenith_angle))
-    return h_a_SR
-
-def PDF_lambda_SR(
-        mu_x, mu_y, sigma_x, sigma_y, 
-        a_radius, 
-        x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, x_lower_vehicle, y_lower_vehicle, z_lower_vehicle,
-        lambda_SR,
-
-        link,
-        volcanic_level=3,
-        
-):
-    phi_Rmod, A_Rmod = compute_phi_mod_and_A_mod(
-        mu_x, mu_y, sigma_x, sigma_y, 
-        a_radius, 
-        x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, x_lower_vehicle, y_lower_vehicle, z_lower_vehicle,
-        link)
-
-    HAP_zenith_angle = compute_zenith_angle_torch(x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, x_lower_vehicle, y_lower_vehicle, z_lower_vehicle)
-
-    psi_SR = (PARAMS['HAP_Detector_respontivity'] * PARAMS['LEO_Transmitted_power'] / PARAMS['LEO_2_HAP_Noise_standard_deviation_']) **2
-    ha_SR = stratospheric_attenuation(volcanic_level, zenith_angle=HAP_zenith_angle)
-
-    return (
-        (phi_Rmod**2/ (2*lambda_SR*(A_Rmod*ha_SR)**(phi_Rmod**2))) * (lambda_SR/psi_SR)**(phi_Rmod**2/2) 
-    )
 
 
 #==========================================================================#==========================================================================
@@ -171,13 +117,6 @@ def cloud_attenuation(zenith_angle, Mc):
 
 #                                                                Problem 2: Atmospheric Turbulence 
 #                                                               STEP 1: C2N: The variation of Refractive Index Structure Parameter 
-def C2n(velocity_wind, h, C2n_i ):
-
-    return ( 
-        0.00594 * (velocity_wind/27)**2 *(1e-5*h)**10 * torch.exp(-h/ 1000) 
-        + 2.7e-16 * torch.exp(-h/ 1500)
-        + C2n_i* torch.exp(-h/ 100)
-    )
 
 C2n_lambda = lambda h : (
         0.00594 * (PARAMS['velocity_wind']/27)**2 *(1e-5*h)**10 * torch.exp(-h/ 1000) 
@@ -220,8 +159,6 @@ def atmospheric_turbulence(h_a, rytov_variance ):
 
 
 # STEP 3: Aperture Averaging Effect
-def integrand_C2n_denominator(h):
-        return C2n(PARAMS['velocity_wind'],h,PARAMS['C2n_0']) * (h-PARAMS['UAV_Altitude'] ) ** 2 
 
 
 def compute_theta(integral_C2n_numerator, integral_C2n_denominator ):
@@ -271,13 +208,15 @@ def mu2_integral_for_R(h):
 
 h_uav_hap = torch.linspace(uav_z, hap_z, steps = 512, device=device)
 C2n_vals = C2n_lambda(h_uav_hap)
-integrand = C2n_vals *((h_uav_hap-uav_z)/(hap_z-uav_z)) ** (5/3)
-mu2_uav_hap = torch.trapz(integrand, h_uav_hap)
+integrand_uav_hap = C2n_vals *((h_uav_hap-uav_z)/(hap_z-uav_z)) ** (5/3)
+mu2_uav_hap = torch.trapz(integrand_uav_hap, h_uav_hap)
+
 
 h_hap_leo = torch.linspace(hap_z, leo_z, steps = 512, device=device)
 C2n_val_hap_leo = C2n_lambda(h_hap_leo)
-integrand = C2n_val_hap_leo *((h_hap_leo-hap_z)/(leo_z-hap_z)) ** (5/3)
-mu2_hap_leo = torch.trapz(integrand, h_hap_leo)
+integrand_hap_leo = C2n_val_hap_leo *((h_hap_leo-hap_z)/(leo_z-hap_z)) ** (5/3)
+mu2_hap_leo = torch.trapz(integrand_hap_leo, h_hap_leo)
+
 
 def compute_Gd(L,W,zenith_angle,link):
     k = 2 * pi / PARAMS['lambda']
@@ -415,37 +354,6 @@ def compute_B0(link):
     return torch.tensor((P_FSO_W / PARAMS['HAP_2_UAV_Noise_standard_deviation_']) **2)
 
 
-# def Ergodic_Capacity(
-#         x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, 
-#         x_lower_vehicle, y_lower_vehicle, z_lower_vehicle,
-#         Mc,
-#         link='HAP-UAV',
-#         device= "cuda"
-#     ):
-#     integral = lambda gamma,x_lower_vehicle,y_lower_vehicle, z_lower_vehicle, Mc : (
-#         PARAMS['B_FSO'] * 1e9 
-#         * torch.log2(torch.tensor(1)+ gamma)
-#         * f_gamma(         
-#             x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, 
-#             x_lower_vehicle, y_lower_vehicle, z_lower_vehicle,
-#             gamma , Mc,
-#             link)
-#     )
-
-#     C_FSO = []
-
-#     for i in range(len(x_lower_vehicle)):
-
-#         C_FSO.append(quad(integral,
-#                           torch.tensor(0.01),
-#                           torch.tensor(torch.inf),
-#                           args=(x_lower_vehicle[i],
-#                                  y_lower_vehicle[i],
-#                                  z_lower_vehicle[i], 
-#                                  Mc[i]))[0])
-
-#     return torch.tensor(C_FSO, device=device) 
-
 def Ergodic_Capacity_Trapz(
         x_higher_vehicle, y_higher_vehicle, z_higher_vehicle, 
         x_lower_vehicle, y_lower_vehicle, z_lower_vehicle,
@@ -476,15 +384,15 @@ def Ergodic_Capacity_Trapz(
 #==========================================================================#==========================================================================
 
 if __name__ =='__main__':
-    pass
-    # uav_pos = torch.tensor([[100, 100, 250], [200,200,250]],device=device)
-    # hap_pos = torch.tensor([800,800,20e3],device=device)
+    # pass
+    uav_pos = torch.tensor([[100, 100, 250], [200,200,250]],device=device)
+    hap_pos = torch.tensor([800,800,20e3],device=device)
 
 
-    # # #print(Ergodic_Capacity(hap_pos[0],hap_pos[1],hap_pos[2], 
-    # #               uav_pos[:,0],uav_pos[:,1],uav_pos[:,2],
-    # #               Mc=Mc,link='HAP-UAV'))
-    # print(f"Ergodic")
-    # print(Ergodic_Capacity_Trapz(hap_pos[0],hap_pos[1],hap_pos[2], 
+    # #print(Ergodic_Capacity(hap_pos[0],hap_pos[1],hap_pos[2], 
     #               uav_pos[:,0],uav_pos[:,1],uav_pos[:,2],
-    #               Mc=torch.tensor(0.5,device=device),link='HAP-UAV'))
+    #               Mc=Mc,link='HAP-UAV'))
+    # print(f"Ergodic")
+    print(Ergodic_Capacity_Trapz(hap_pos[0],hap_pos[1],hap_pos[2], 
+                  uav_pos[:,0],uav_pos[:,1],uav_pos[:,2],
+                  Mc=torch.tensor(0.5,device=device),link='HAP-UAV'))

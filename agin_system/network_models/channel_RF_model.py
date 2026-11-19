@@ -1,5 +1,7 @@
 # UAV -> UE: use Radio Frequency 
-from Parameters import * 
+from network_models.Parameters import *
+
+
 PARAMS = {
     'HAP_P_RF' : HAP_P_RF,    # RF Transmitted Power 40(dBm)
     'UAV_P_RF' : UAV_P_RF,     # 35 dBm
@@ -9,7 +11,6 @@ PARAMS = {
     'xi_nlos' : xi_nlos, # 20
     'N_0' : N0,      # Noise power -80.4 (dBm)
      'c'  : c,        # Speed of Light (m/s)
-    'n_users' : n_users, # 
     'hap_altitude': hap_z, # 20 km
 
 }
@@ -39,7 +40,7 @@ def cal_dbW(dbm):
     
 
 
-def cal_R_FP_batch(ue_pos_t, fp_pos,base_station='uav',device='cuda', 
+def cal_R_FP_batch(n_users,ue_pos_t, fp_pos,base_station='uav',device='cuda', 
                    B_RF=600e6, fc = 2e9):
     """
     Calculate Data Rate betweeen Flying Platforms (uav/hap) and users
@@ -82,10 +83,3 @@ def cal_R_FP_batch(ue_pos_t, fp_pos,base_station='uav',device='cuda',
     data_rate   = (B_RF / n_users) * torch.log2(1+SNR)
 
     return data_rate
-
-
-
-if __name__ =="__main__":
-    
-
-    pass 

@@ -2,14 +2,7 @@
 map_center = 800
 map_maximum_xy_axis   = 800 * 2
 map_cell_size  = 200
-n_users = 200
-n_uavs = 3
 n_cells = map_maximum_xy_axis // map_cell_size
-
-#   DQN :
-STEP  = 20 
-
-
 
 #   Free Space Optical Channel:
 lambda_fso_wavelength = 1.55e-6
