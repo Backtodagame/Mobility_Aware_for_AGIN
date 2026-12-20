@@ -267,7 +267,7 @@ def perform_user_association(n_uavs, n_users,uav_pos, user_pos_t, region_t, HAP_
         return alpha, beta, RUAV, CFSO
 
 
-def calculate_rewards(RUAV, CFSO, uav_pos, Rthres=0.6e9, w=0.3 , p=0.5, device ="cuda"):
+def calculate_rewards(RUAV, CFSO, uav_pos, Rthres=0.3e9, w=0.3 , p=0.5, device ="cuda"):
     """
     Reward Function: 
         Calculate rewards based on user association results. This stage is fundemental 

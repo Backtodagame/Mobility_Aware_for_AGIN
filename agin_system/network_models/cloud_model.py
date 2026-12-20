@@ -22,7 +22,7 @@ def torch_get_full_cloud(clwc_range=[0.5, 7.5], device="cuda"):
     cloud_map = clwc_range[0] + cloud * (clwc_range[1] - clwc_range[0])
     cloud_map = torch.clamp(cloud_map, min=clwc_range[0], max=clwc_range[1])
 
-    return cloud_map 
+    return cloud_map    
 
 def get_cloudmap_t(t, cloud_map,device="cuda"):
     """
@@ -50,8 +50,38 @@ def get_cloudmap_t(t, cloud_map,device="cuda"):
     return region_t, cell_clwcl_t
 
 
+def plot_cloud_map(cloud_map, x_max=6400, y_max=1600, cmap="gray_r", save_path=None):
+    data = cloud_map.detach().float().cpu().squeeze().numpy()
+
+    fig, ax = plt.subplots(figsize=(9, 2.8), dpi=150)
+    im = ax.imshow(
+        data,
+        cmap=cmap,
+        origin="lower",
+        extent=[0, x_max, 0, y_max],
+        aspect="auto",
+        vmin=0.5,
+        vmax=7.5,
+    )
+
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("y (m)")
+    ax.set_yticks([0, 400, 800 ,1200, 1600])
+    ax.set_title("Cloud Map (CLWC)")
+
+    cbar = fig.colorbar(im, ax=ax, fraction=0.025, pad=0.02)
+    cbar.set_label("CLWC")
+    cbar.set_ticks([1, 3, 5, 7])
+
+    plt.tight_layout()
+    if save_path:
+        plt.savefig(save_path, bbox_inches="tight")
+    plt.show()
+
+
 if __name__ == "__main__":
 
-
-    cloud = torch_get_full_cloud()
-    print(cloud.mean())
+    import matplotlib.pyplot as plt 
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    cloud_map = torch_get_full_cloud(clwc_range=[0.5, 7.5], device=device)
+    plot_cloud_map(cloud_map, save_path=r"E:\NCKH\Mobility_Aware_AGIN\Mobility_Aware_for_AGIN\assets\cloud_map")

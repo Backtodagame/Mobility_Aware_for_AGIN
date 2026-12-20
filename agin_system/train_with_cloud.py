@@ -24,7 +24,7 @@ batch_size = 64
 gamma = 0.99 # discounted factor
 epsilon_start = 1.0
 epsilon_min = 0.05
-n_episodes = 2001
+n_episodes = 2000
 n_steps = 300
 n_steps_test=1000
 epsilon_decay  = (epsilon_start - epsilon_min) / (1/4 * n_episodes * n_steps)  
@@ -53,15 +53,7 @@ def train(device=device):
 
     for episode in trange(n_episodes):
         cloud_map = torch_get_full_cloud() # tensor ([1600, 6400])
-        # cloud_map =  torch.empty(
-        #     size=(n_cells, n_cells*4), dtype=torch.float32, device="cuda"
-        #     ).fill_(0.5)
-        # cloud_map = F.interpolate(
-        #     cloud_map.unsqueeze(0).unsqueeze(0),
-        #     size = (map_maximum_xy_axis, map_maximum_xy_axis*4),
-        #     mode="bicubic")
-        
-        user_pos = simulate_user_mobility(n_users,n_steps,n_uavs)
+        user_pos = simulate_user_mobility(n_users,n_steps,n_uavs, ratio_mobile= random.random())
         uav_pos = torch.randint(0,map_maximum_xy_axis, (n_uavs, 3),dtype=torch.float32, device=device )
         uav_pos[:,2] = uav_z
         total_rewards = torch.zeros(n_uavs)
@@ -148,10 +140,10 @@ def train(device=device):
 
         episode_return.append(total_rewards.clone().cpu().numpy())
 
-        if episode % 250 == 0:
+        if (episode+1) % 500 == 0:
             avg_reward = torch.mean(total_rewards).item()
             avg_loss = torch.mean(total_loss/ loss_counts +1e-9).item()
-            print(f"Episode: {episode}/{n_episodes} | "
+            print(f"Episode: {episode+1}/{n_episodes} | "
                   f"Epsilon: {epsilon:.3f} | "
                   f"Avg Reward: {avg_reward:.2f} | "
                   f"Avg Loss: {avg_loss:.4f}")
@@ -171,7 +163,7 @@ def train(device=device):
 def evaluate_trained_policy(
     device=device, 
     save_dir = '/kaggle/working/save_models',
-    episode_to_load =str(n_episodes-1),
+    episode_to_load =str(n_episodes),
     n_steps_test= n_steps_test
 ):
     """
