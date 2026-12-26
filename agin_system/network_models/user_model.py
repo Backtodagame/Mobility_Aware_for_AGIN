@@ -1,10 +1,122 @@
 import torch
 import numpy as np
 from network_models.Parameters import *
-
-
 from network_models import channel_RF_model as rf
 from network_models import channel_FSO_model  as fso
+
+
+def simulate_cluster_mobility(
+    n_users: int,
+    n_steps: int,
+    n_uavs: int,
+    map_center: float = map_center,
+    ratio_mobile: float = 1.0,
+    shape: str = "ellipse",         # "circle" (hình tròn/cầu) hoặc "ellipse" (hình elip)
+    radius_x: float = 60.0,         # Bán kính theo trục dọc hướng di chuyển (m)
+    radius_y: float = 35.0,         # Bán kính theo trục ngang (nếu shape="circle", sẽ lấy bằng radius_x)
+    step_speed_mean: float = 20.0,   # Tốc độ di chuyển trung bình của cả đoàn (m/s)
+    step_speed_std: float = 0.2,
+    rw_radius: float = 4.0,         # Biên độ dao động cục bộ của từng xe bên trong khối
+    delta_t: float = 1.0,
+    device: str = "cuda",
+    dtype: torch.dtype = torch.float32,
+) -> torch.Tensor:
+    """
+    Simulate Group Cluster Mobility (RPGM-style) where each group forms a
+    circle or ellipse cluster and moves together toward a common direction.
+    """
+    limit_map = 2.0 * map_center
+    dev = torch.device(device if (device == "cuda" and torch.cuda.is_available()) else "cpu")
+
+    if shape == "circle":
+        radius_y = radius_x
+
+    positions = torch.zeros((n_users, n_steps, 3), device=dev, dtype=dtype)
+
+    n_mobile = int(ratio_mobile * n_users)
+    perm = torch.randperm(n_users, device=dev)
+    mobile_idx = perm[:n_mobile]
+    static_idx = perm[n_mobile:]
+
+    group_ids = torch.arange(n_users, device=dev) % n_uavs
+    margin = min(300.0, limit_map * 0.15)
+    group_centers = torch.empty((n_uavs, 2), device=dev, dtype=dtype).uniform_(
+        margin, limit_map - margin
+    )
+
+    # Khởi tạo độ lệch (offset) cục bộ của từng mobile user bên trong hình tròn/elip
+    # Dùng sqrt(uniform(0, 1)) để phân bố ĐỀU diện tích (không bị dồn quá chặt ở tâm)
+    if n_mobile > 0:
+        m_group_ids = group_ids[mobile_idx]
+        r_norm = torch.sqrt(torch.empty(n_mobile, device=dev, dtype=dtype).uniform_(0.0, 1.0))
+        theta = torch.empty(n_mobile, device=dev, dtype=dtype).uniform_(0.0, 2.0 * math.pi)
+        # Tọa độ cục bộ trong hệ trục gắn với đoàn:
+        # local_x dọc theo hướng di chuyển, local_y vuông góc với hướng di chuyển
+        local_x = r_norm * radius_x * torch.cos(theta)
+        local_y = r_norm * radius_y * torch.sin(theta)
+    else:
+        return positions
+
+    # Đặt vị trí ban đầu cho user đứng yên
+    if static_idx.numel() > 0:
+        static_noise = torch.randn((static_idx.numel(), 2), device=dev, dtype=dtype) * 100.0
+        static_pos = (group_centers[group_ids[static_idx]] + static_noise).clamp_(0.0, limit_map)
+        positions[static_idx, :, :2] = static_pos.unsqueeze(1)
+
+    # Hướng di chuyển ban đầu của từng đoàn
+    group_base_angle = torch.empty(n_uavs, device=dev, dtype=dtype).uniform_(0.0, 2.0 * math.pi)
+    group_pos = group_centers.clone()
+
+    # Lưu vị trí t = 0 cho các xe mobile
+    cos_a = torch.cos(group_base_angle[m_group_ids])
+    sin_a = torch.sin(group_base_angle[m_group_ids])
+    init_offset_x = local_x * cos_a - local_y * sin_a
+    init_offset_y = local_x * sin_a + local_y * cos_a
+    positions[mobile_idx, 0, 0] = (group_pos[m_group_ids, 0] + init_offset_x).clamp_(0.0, limit_map)
+    positions[mobile_idx, 0, 1] = (group_pos[m_group_ids, 1] + init_offset_y).clamp_(0.0, limit_map)
+
+    # Vòng lặp mô phỏng theo thời gian
+    for t in range(1, n_steps):
+        # 1. Cập nhật vector tiến của tâm mỗi đoàn
+        angle_noise = torch.empty(n_uavs, device=dev, dtype=dtype).uniform_(-0.15, 0.15)
+        angles = group_base_angle + angle_noise
+
+        dists = (torch.randn(n_uavs, device=dev, dtype=dtype) * step_speed_std + step_speed_mean) * delta_t
+        dists.clamp_(min=0.1)
+
+        dir_x = torch.cos(angles)
+        dir_y = torch.sin(angles)
+        adv_vec = torch.stack([dists * dir_x, dists * dir_y], dim=-1)
+
+        new_group_pos = group_pos + adv_vec
+
+        # 2. Phản xạ khi tâm đoàn chạm biên
+        hit_left = new_group_pos[:, 0] < radius_x
+        hit_right = new_group_pos[:, 0] > limit_map - radius_x
+        hit_bot = new_group_pos[:, 1] < radius_x
+        hit_top = new_group_pos[:, 1] > limit_map - radius_x
+
+        group_base_angle = torch.where(hit_left | hit_right, math.pi - group_base_angle, group_base_angle)
+        group_base_angle = torch.where(hit_bot | hit_top, -group_base_angle, group_base_angle)
+
+        new_group_pos[:, 0].clamp_(radius_x, limit_map - radius_x)
+        new_group_pos[:, 1].clamp_(radius_x, limit_map - radius_x)
+        group_pos = new_group_pos
+
+        # 3. Xoay đội hình hình khối (local_x, local_y) theo hướng đi hiện tại của đoàn
+        c = dir_x[m_group_ids]
+        s = dir_y[m_group_ids]
+        ref_x = group_pos[m_group_ids, 0] + (local_x * c - local_y * s)
+        ref_y = group_pos[m_group_ids, 1] + (local_x * s + local_y * c)
+
+        # 4. Cộng nhiễu Random Walk cục bộ nhỏ cho từng xe bên trong khối
+        rw_angles = torch.empty(n_mobile, device=dev, dtype=dtype).uniform_(0.0, 2.0 * math.pi)
+        rw_dists = torch.empty(n_mobile, device=dev, dtype=dtype).uniform_(0.0, rw_radius)
+
+        positions[mobile_idx, t, 0] = (ref_x + rw_dists * torch.cos(rw_angles)).clamp_(0.0, limit_map)
+        positions[mobile_idx, t, 1] = (ref_y + rw_dists * torch.sin(rw_angles)).clamp_(0.0, limit_map)
+
+    return positions
 
 
 def simulate_user_mobility(
@@ -138,6 +250,19 @@ def simulate_user_mobility(
 
     return torch.tensor(postions_3d,dtype=dtype,device=device)
 
+if __name__ == "__main__":
+    from Parameters import *
+
+
+    from network_models import channel_RF_model as rf
+    from network_models import channel_FSO_model  as fso
+    positions = simulate_user_mobility(100, 100,3)
+    print(positions)
+
+else: 
+    
+    from network_models import channel_RF_model as rf
+    from network_models import channel_FSO_model  as fso
 
 def build_user_heatmap(user_pos_t, device= "cuda"):
     """
