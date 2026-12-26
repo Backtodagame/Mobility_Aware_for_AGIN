@@ -12,13 +12,13 @@ def simulate_cluster_mobility(
     n_steps: int,
     n_uavs: int,
     map_center: float = map_center,
-    ratio_mobile: float = 1.0,
+    ratio_mobile: float = 0.8,
     shape: str = "ellipse",         # "circle" (hình tròn/cầu) hoặc "ellipse" (hình elip)
-    radius_x: float = 60.0,         # Bán kính theo trục dọc hướng di chuyển (m)
-    radius_y: float = 35.0,         # Bán kính theo trục ngang (nếu shape="circle", sẽ lấy bằng radius_x)
+    radius_x: float = 100.0,         # Bán kính theo trục dọc hướng di chuyển (m)
+    radius_y: float = 100.0,         # Bán kính theo trục ngang (nếu shape="circle", sẽ lấy bằng radius_x)
     step_speed_mean: float = 20.0,   # Tốc độ di chuyển trung bình của cả đoàn (m/s)
     step_speed_std: float = 0.2,
-    rw_radius: float = 4.0,         # Biên độ dao động cục bộ của từng xe bên trong khối
+    rw_radius: float = 5,         # Biên độ dao động cục bộ của từng xe bên trong khối
     delta_t: float = 1.0,
     device: str = "cuda",
     dtype: torch.dtype = torch.float32,
