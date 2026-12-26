@@ -1,5 +1,7 @@
 import torch
 import numpy as np
+import math
+
 from network_models.Parameters import *
 from network_models import channel_RF_model as rf
 from network_models import channel_FSO_model  as fso
